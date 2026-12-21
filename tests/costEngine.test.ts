@@ -108,3 +108,94 @@ test('high-volume preset triggers high_savings threshold above $1,000/mo', () =>
   assert.equal(classifyEfficiency(300), 'moderate_savings');
   assert.equal(classifyEfficiency(12), 'already_efficient');
 });
+import { z } from 'zod';
+
+const LlmExtractionSchema = z.object({
+  workloads: z.array(
+    z.object({
+      label: z.string().min(1),
+      provider: z.string().min(1),
+      modelId: z.string().min(1),
+      requestsPerMonth: z.number().nonnegative(),
+      avgInputTokens: z.number().nonnegative(),
+      avgOutputTokens: z.number().nonnegative(),
+    }),
+  ),
+});
+
+test('LLM schema validation accepts valid structured workload extraction output', () => {
+  const validPayload = {
+    workloads: [
+      {
+        label: 'Support Chatbot',
+        provider: 'openai',
+        modelId: 'gpt-4o',
+        requestsPerMonth: 50000,
+        avgInputTokens: 1200,
+        avgOutputTokens: 300,
+      },
+    ],
+  };
+  const parsed = LlmExtractionSchema.safeParse(validPayload);
+  assert.equal(parsed.success, true);
+});
+
+test('LLM schema validation rejects malformed output with negative tokens or missing fields', () => {
+  const invalidPayload = {
+    workloads: [
+      {
+        label: '',
+        provider: 'openai',
+        requestsPerMonth: -100,
+        avgInputTokens: 'invalid-number',
+      },
+    ],
+  };
+  const parsed = LlmExtractionSchema.safeParse(invalidPayload);
+  assert.equal(parsed.success, false);
+});
+
+test('cost-engine never double-counts savings when all optimization levers are maxed out', () => {
+  const extremeLine: WorkloadLine = {
+    id: 't-extreme-non-double-count',
+    label: 'Maxed Levers Workload',
+    provider: 'openai',
+    modelId: 'gpt-4o',
+    requestsPerMonth: 100_000,
+    avgInputTokens: 4000,
+    avgOutputTokens: 1000,
+    taskType: 'classification',
+    qualityRequirement: 'standard',
+    repeatedPrefixSharePct: 100,
+    batchableSharePct: 100,
+  };
+  const res = analyzeWorkloadLine(extremeLine);
+  const sumLevers =
+    res.levers.downgrade +
+    res.levers.caching +
+    res.levers.batch +
+    res.levers.routing +
+    res.levers.meterlineCommitted;
+  const totalDelta = res.baselineMonthlyCost - res.optimizedMonthlyCost;
+  assert.ok(Math.abs(sumLevers - totalDelta) < 1e-6, 'Levers must sum to exact delta without double-counting');
+  assert.ok(res.optimizedMonthlyCost >= 0, 'Optimized cost cannot go below zero');
+});
+
+test('zero-request workload produces zero spend and zero savings', () => {
+  const zeroLine: WorkloadLine = {
+    id: 't-zero',
+    label: 'Idle Service',
+    provider: 'anthropic',
+    modelId: 'claude-3-5-sonnet',
+    requestsPerMonth: 0,
+    avgInputTokens: 1000,
+    avgOutputTokens: 200,
+    taskType: 'chat',
+    qualityRequirement: 'standard',
+    repeatedPrefixSharePct: 50,
+    batchableSharePct: 50,
+  };
+  const res = analyzeWorkloadLine(zeroLine);
+  assert.equal(res.baselineMonthlyCost, 0);
+  assert.equal(res.optimizedMonthlyCost, 0);
+});
