@@ -1,0 +1,6 @@
+{
+  "name": "Meterline — LLM Cost Optimizer",
+  "description": "Free LLM API spend calculator and cost optimization analyzer across 6 providers. Compare downgrade, caching, batch, routing, and committed capacity levers with zero double-counting.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
